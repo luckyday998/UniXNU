@@ -248,12 +248,14 @@ typedef enum {
 } UNIXNU_LAYOUT;
 
 //
-// [ui] theme: default (upstream UniXNU boot menu) or oc-like (TUI card with
-// pixel wordmark and Silkscreen/Fusion Pixel/Spleen bitmap fonts).
+// [ui] theme: default (upstream UniXNU boot menu), oc-like (TUI card with
+// pixel wordmark and Silkscreen/Fusion Pixel/Spleen bitmap fonts), or
+// apple-like (minimal dark product-style boot glyph and progress indicator).
 //
 typedef enum {
   UniXNUThemeDefault,
-  UniXNUThemeOcLike
+  UniXNUThemeOcLike,
+  UniXNUThemeAppleLike
 } UNIXNU_THEME;
 
 #define UNIXNU_PORTRAIT_BELOW_DEFAULT  800   ///< width/height in thousandths.
@@ -588,6 +590,33 @@ UniXNUUiDrawStatus (
   IN UNIXNU_UI         *Ui,
   IN UINTN         Line,
   IN CONST CHAR16  *Text
+  );
+
+VOID
+UniXNUUiAppleLikeInit (
+  IN  UNIXNU_CONFIG  *Config,
+  OUT UNIXNU_UI      *Ui
+  );
+
+VOID
+UniXNUUiAppleLikeDrawFrame (
+  IN UNIXNU_UI      *Ui,
+  IN UNIXNU_CONFIG  *Config
+  );
+
+VOID
+UniXNUUiAppleLikeDrawEntry (
+  IN UNIXNU_UI      *Ui,
+  IN UNIXNU_CONFIG  *Config,
+  IN UINTN          Index,
+  IN BOOLEAN        Selected
+  );
+
+VOID
+UniXNUUiAppleLikeDrawStatus (
+  IN UNIXNU_UI      *Ui,
+  IN UINTN          Line,
+  IN CONST CHAR16   *Text
   );
 
 VOID

@@ -71,8 +71,8 @@ def load_build_options(args):
             raise Error(f'{path}: target must be DEBUG or RELEASE')
         if key == 'boot_menu_theme':
             value = value.lower()
-            if value not in ('default', 'oc-like'):
-                raise Error(f'{path}: boot_menu_theme must be default or oc-like')
+            if value not in ('default', 'oc-like', 'apple-like'):
+                raise Error(f'{path}: boot_menu_theme must be default, oc-like or apple-like')
         if key == 'gpu_backend':
             value = value.lower()
             if value not in ('native', 'm2v'):

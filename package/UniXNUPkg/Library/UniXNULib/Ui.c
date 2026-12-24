@@ -673,6 +673,8 @@ UniXNUUiInit (
       Ui->Portrait = UniXNUUiChoosePortrait (Config->Layout, Config->PortraitBelow, Ui->Width, Ui->Height);
       if (Ui->Theme == UniXNUThemeOcLike) {
         UniXNUUiOcLikeInit (Config, Ui);
+      } else if (Ui->Theme == UniXNUThemeAppleLike) {
+        UniXNUUiAppleLikeInit (Config, Ui);
       } else if (Ui->Portrait) {
         //
         // The column is as wide as the short side: about 33 characters of
@@ -699,7 +701,8 @@ UniXNUUiInit (
       Ui->Height,
       (UINT32)Ui->Scale,
       Ui->Portrait ? "portrait" : "landscape",
-      (Ui->Theme == UniXNUThemeOcLike) ? "oc-like" : "default"
+      (Ui->Theme == UniXNUThemeOcLike) ? "oc-like" :
+      (Ui->Theme == UniXNUThemeAppleLike) ? "apple-like" : "default"
       );
   } else if (Ui->Mode == UniXNUUiText) {
     UniXNULog ("ui: text console %ux%u", (UINT32)Ui->TextColumns, (UINT32)Ui->TextRows);
@@ -754,6 +757,11 @@ UniXNUUiDrawFrame (
 
   if (Ui->Theme == UniXNUThemeOcLike) {
     UniXNUUiOcLikeDrawFrame (Ui, Config);
+    return;
+  }
+
+  if (Ui->Theme == UniXNUThemeAppleLike) {
+    UniXNUUiAppleLikeDrawFrame (Ui, Config);
     return;
   }
 
@@ -870,6 +878,11 @@ UniXNUUiDrawEntry (
     return;
   }
 
+  if (Ui->Theme == UniXNUThemeAppleLike) {
+    UniXNUUiAppleLikeDrawEntry (Ui, Config, Index, Selected);
+    return;
+  }
+
   if (Ui->Portrait) {
     DrawEntryPortrait (Ui, Config, Index, Selected);
     return;
@@ -928,6 +941,11 @@ UniXNUUiDrawStatus (
 
   if (Ui->Theme == UniXNUThemeOcLike) {
     UniXNUUiOcLikeDrawStatus (Ui, Line, Text);
+    return;
+  }
+
+  if (Ui->Theme == UniXNUThemeAppleLike) {
+    UniXNUUiAppleLikeDrawStatus (Ui, Line, Text);
     return;
   }
 

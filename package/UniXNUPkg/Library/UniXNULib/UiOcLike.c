@@ -10,6 +10,7 @@
 **/
 
 #include "Internal.h"
+#include "AppleLogo.h"
 
 #define PIXEL(r, g, b)  { (b), (g), (r), 0 }
 
@@ -1456,4 +1457,374 @@ UniXNUUiOcLikeDrawStatus (
   if (!DrawKeybindLine (Ui, Ui->MenuLeft, Ui->MenuWidth, Y, Text, Fs, FALSE)) {
     DrawBodyCenteredIn (Ui, Ui->MenuLeft, Ui->MenuWidth, Y, Text, ErrorBodyScale (Ui), mError, mBackground);
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// apple-like
+// ---------------------------------------------------------------------------
+//
+// A quiet, product-style boot screen: pure black, a centred white Apple-shaped
+// glyph, and a rounded progress indicator. It deliberately omits the brand
+// wordmark, diagnostics and footer key guide. The configured entries remain
+// reachable: when input wakes the menu they are drawn as a small centred list
+// beneath the progress indicator; confirmation and error text use the footer.
+
+#include "AppleLogo.h"
+
+STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeWhite  = PIXEL (0xF2, 0xF2, 0xF5);
+STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeDim    = PIXEL (0x6E, 0x6E, 0x73);
+STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeTrack  = PIXEL (0x38, 0x38, 0x3D);
+STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeHint   = PIXEL (0x8E, 0x8E, 0x93);
+
+STATIC UINTN mAppleLikeBarX;
+STATIC UINTN mAppleLikeBarY;
+STATIC UINTN mAppleLikeBarW;
+STATIC UINTN mAppleLikeBarH;
+STATIC UINTN mAppleLikeProgress;
+STATIC UINTN mAppleLikeTimeout;
+
+STATIC
+UINT8
+AppleLikeHexValue (
+  IN CHAR8  Hex
+  )
+{
+  if ((Hex >= '0') && (Hex <= '9')) {
+    return (UINT8)(Hex - '0');
+  }
+
+  if ((Hex >= 'a') && (Hex <= 'f')) {
+    return (UINT8)(Hex - 'a' + 10);
+  }
+
+  if ((Hex >= 'A') && (Hex <= 'F')) {
+    return (UINT8)(Hex - 'A' + 10);
+  }
+
+  return 0;
+}
+
+STATIC
+VOID
+AppleLikeRoundedRect (
+  IN UNIXNU_UI                      *Ui,
+  IN UINTN                          X,
+  IN UINTN                          Y,
+  IN UINTN                          W,
+  IN UINTN                          H,
+  IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Color
+  )
+{
+  UINTN  Row;
+  UINTN  Radius;
+  UINTN  Cover;
+  UINTN  Inset;
+  UINTN  Delta2;
+  UINTN  Radius2;
+
+  if ((W == 0) || (H == 0)) {
+    return;
+  }
+
+  Radius = H / 2;
+  if ((Radius < 2) || (W <= 2 * Radius)) {
+    FillRect (Ui, X, Y, W, H, Color);
+    return;
+  }
+
+  Radius2 = 2 * Radius;
+  for (Row = 0; Row < H; Row++) {
+    Delta2 = (2 * Row + 1 > H) ? (2 * Row + 1 - H) : (H - (2 * Row + 1));
+    Cover  = 0;
+    while ((2 * (Cover + 1)) * (2 * (Cover + 1)) + Delta2 * Delta2 <= Radius2 * Radius2) {
+      Cover++;
+    }
+
+    Inset = (Cover < Radius) ? (Radius - Cover) : 0;
+    FillRect (Ui, X + Inset, Y + Row, W - 2 * Inset, 1, Color);
+  }
+}
+
+STATIC
+VOID
+AppleLikeDrawProgress (
+  IN UNIXNU_UI  *Ui,
+  IN UINTN      Permille
+  )
+{
+  UINTN  FillW;
+
+  AppleLikeRoundedRect (Ui, mAppleLikeBarX, mAppleLikeBarY, mAppleLikeBarW, mAppleLikeBarH, mAppleLikeTrack);
+  FillW = (mAppleLikeBarW * Permille) / 1000;
+  if (FillW < mAppleLikeBarH) {
+    FillW = mAppleLikeBarH;
+  }
+
+  if (FillW > mAppleLikeBarW) {
+    FillW = mAppleLikeBarW;
+  }
+
+  AppleLikeRoundedRect (Ui, mAppleLikeBarX, mAppleLikeBarY, FillW, mAppleLikeBarH, mAppleLikeWhite);
+}
+
+STATIC
+VOID
+AppleLikeDrawLogo (
+  IN UNIXNU_UI  *Ui,
+  IN UINTN      X,
+  IN UINTN      Y,
+  IN UINTN      W,
+  IN UINTN      H
+  )
+{
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Buffer;
+  UINTN                          Dx;
+  UINTN                          Dy;
+  UINTN                          Sx;
+  UINTN                          Sy;
+  UINT8                          Alpha;
+  UINT8                          Value;
+  UINTN                          Offset;
+
+  if ((W == 0) || (H == 0) || (X + W > Ui->Width) || (Y + H > Ui->Height)) {
+    return;
+  }
+
+  Buffer = AllocatePool (W * H * sizeof (*Buffer));
+  if (Buffer == NULL) {
+    return;
+  }
+
+  for (Dy = 0; Dy < H; Dy++) {
+    Sy = (Dy * UNIXNU_APPLE_LOGO_HEIGHT) / H;
+    for (Dx = 0; Dx < W; Dx++) {
+      Sx    = (Dx * UNIXNU_APPLE_LOGO_WIDTH) / W;
+      Alpha = AppleLikeHexValue (mAppleLogoAlpha[Sy * UNIXNU_APPLE_LOGO_WIDTH + Sx]);
+      Value = (UINT8)((Alpha * 255 + 7) / 15);
+      Offset = Dy * W + Dx;
+      Buffer[Offset].Blue     = Value;
+      Buffer[Offset].Green    = Value;
+      Buffer[Offset].Red      = Value;
+      Buffer[Offset].Reserved = 0;
+    }
+  }
+
+  Ui->Gop->Blt (Ui->Gop, Buffer, EfiBltBufferToVideo, 0, 0, X, Y, W, H, 0);
+  FreePool (Buffer);
+}
+
+STATIC
+VOID
+AppleLikeDrawFooter (
+  IN UNIXNU_UI     *Ui,
+  IN UINTN         Line,
+  IN CONST CHAR16  *Text
+  )
+{
+  UINTN  Scale;
+  UINTN  Ch;
+  UINTN  Y;
+
+  if ((Text == NULL) || (Text[0] == L'\0')) {
+    return;
+  }
+
+  //
+  // The normal boot-menu key guide is intentionally hidden in this theme.
+  //
+  if ((StrnCmp (Text, L"Up/Down", 7) == 0) || (StrnCmp (Text, L"No input", 8) == 0)) {
+    return;
+  }
+
+  Scale = (Ui->Scale > 2) ? (Ui->Scale - 2) : 1;
+  Ch    = UNIXNU_OC_GLYPH_HEIGHT * Scale;
+  Y     = Ui->FooterTop + Line * (Ch + Scale * 2);
+  if (Y + Ch > Ui->Height) {
+    return;
+  }
+
+  FillRect (Ui, 0, Y, Ui->Width, Ch, mBackground);
+  DrawCenteredIn (Ui, 0, Ui->Width, Y, Text, Scale, mAppleLikeHint, mBackground);
+}
+
+VOID
+UniXNUUiAppleLikeInit (
+  IN  UNIXNU_CONFIG  *Config,
+  OUT UNIXNU_UI      *Ui
+  )
+{
+  UINTN  Scale;
+
+  Scale = (Config->Scale > 0) ? Config->Scale : MAX ((UINTN)2, (UINTN)Ui->Height / 460);
+  Ui->Scale  = Scale;
+  Ui->Margin = Ui->Width / 12;
+}
+
+VOID
+UniXNUUiAppleLikeDrawFrame (
+  IN UNIXNU_UI      *Ui,
+  IN UNIXNU_CONFIG  *Config
+  )
+{
+  UINTN  LogoH;
+  UINTN  LogoW;
+  UINTN  LogoX;
+  UINTN  LogoY;
+  UINTN  MaxRows;
+  UINTN  Ch;
+  CHAR16 Line[160];
+
+  if (Ui->Mode != UniXNUUiGraphics) {
+    return;
+  }
+
+  Ui->Scale = (Config->Scale > 0) ? Config->Scale : MAX ((UINTN)2, (UINTN)Ui->Height / 460);
+  FillRect (Ui, 0, 0, Ui->Width, Ui->Height, mBackground);
+
+  LogoH = MIN ((UINTN)Ui->Height * 223 / 1000, (UINTN)Ui->Width * 330 / 1000);
+  if (LogoH < 16) {
+    LogoH = MAX ((UINTN)16, (UINTN)Ui->Height / 4);
+  }
+
+  LogoW = (LogoH * UNIXNU_APPLE_LOGO_WIDTH) / UNIXNU_APPLE_LOGO_HEIGHT;
+  LogoX = ((UINTN)Ui->Width - LogoW) / 2;
+  LogoY = (UINTN)Ui->Height * 355 / 1000;
+  AppleLikeDrawLogo (Ui, LogoX, LogoY, LogoW, LogoH);
+
+  mAppleLikeBarH = MAX ((UINTN)4, (UINTN)Ui->Height / 170);
+  mAppleLikeBarW = MAX ((UINTN)120, (UINTN)Ui->Width * 14 / 100);
+  if (mAppleLikeBarW > (UINTN)Ui->Width - 2 * Ui->Margin) {
+    mAppleLikeBarW = (UINTN)Ui->Width - 2 * Ui->Margin;
+  }
+
+  mAppleLikeBarX = ((UINTN)Ui->Width - mAppleLikeBarW) / 2;
+  mAppleLikeBarY = LogoY + LogoH + (UINTN)Ui->Height * 45 / 1000;
+  mAppleLikeTimeout = (Config->Timeout > 0) ? (UINTN)Config->Timeout : 5;
+  mAppleLikeProgress = 80;
+  AppleLikeDrawProgress (Ui, mAppleLikeProgress);
+
+  Ui->MenuTop    = mAppleLikeBarY + mAppleLikeBarH + (UINTN)Ui->Height * 55 / 1000;
+  Ui->RowHeight  = UNIXNU_OC_MENU_GLYPH_HEIGHT * Ui->Scale + Ui->Scale * 3;
+  Ui->MenuLeft   = 0;
+  Ui->MenuWidth  = Ui->Width;
+  Ui->ContentTop = Ui->MenuTop;
+  Ui->FooterTop  = (UINTN)Ui->Height - (UINTN)Ui->Height / 16;
+  Ui->ContentBottom = Ui->FooterTop;
+  if (Ui->FooterTop > Ui->MenuTop + Ui->Scale * 2) {
+    MaxRows = (Ui->FooterTop - Ui->MenuTop) / Ui->RowHeight;
+  } else {
+    MaxRows = 1;
+  }
+
+  Ui->VisibleRows = MIN (Config->EntryCount, MAX (MaxRows, (UINTN)1));
+
+  if (Config->Error[0] != L'\0') {
+    UnicodeSPrint (Line, sizeof (Line), L"config error: %a", Config->Error);
+    Ch = UNIXNU_OC_GLYPH_HEIGHT * MAX ((UINTN)1, Ui->Scale - 2);
+    DrawCenteredIn (
+      Ui,
+      0,
+      Ui->Width,
+      (Ui->Height > Ch) ? (UINTN)Ui->Height - Ch : 0,
+      Line,
+      MAX ((UINTN)1, Ui->Scale - 2),
+      mError,
+      mBackground
+      );
+  }
+}
+
+VOID
+UniXNUUiAppleLikeDrawEntry (
+  IN UNIXNU_UI      *Ui,
+  IN UNIXNU_CONFIG  *Config,
+  IN UINTN          Index,
+  IN BOOLEAN        Selected
+  )
+{
+  UNIXNU_ENTRY                   *Entry;
+  UINTN                          TextScale;
+  UINTN                          TextH;
+  UINTN                          Y;
+  UINTN                          MaxW;
+  UINTN                          W;
+  UINTN                          X;
+  CHAR16                         Fit[TEXT_FIT_MAX + 1];
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Color;
+
+  if ((Ui->Mode != UniXNUUiGraphics) || (Index >= Ui->VisibleRows) || (Index >= Config->EntryCount)) {
+    return;
+  }
+
+  Entry     = &Config->Entries[Index];
+  TextScale = (Ui->Scale > 1) ? (Ui->Scale - 1) : 1;
+  TextH     = UNIXNU_OC_MENU_GLYPH_HEIGHT * TextScale;
+  Y         = Ui->MenuTop + Index * Ui->RowHeight;
+  if (Y + TextH > Ui->Height) {
+    return;
+  }
+
+  FillRect (Ui, 0, Y, Ui->Width, Ui->RowHeight, mBackground);
+  Y += ((Ui->RowHeight > TextH) ? (Ui->RowHeight - TextH) / 2 : 0);
+  MaxW = ((UINTN)Ui->Width > 2 * Ui->Margin) ? (UINTN)Ui->Width - 2 * Ui->Margin : Ui->Width;
+  FitMenuTextWidth (Entry->Title, MaxW, TextScale, Fit);
+  W     = MeasureMenuText (Fit, TextScale);
+  X     = ((UINTN)Ui->Width > W) ? ((UINTN)Ui->Width - W) / 2 : 0;
+  Color = Selected ? mAppleLikeWhite : mAppleLikeDim;
+  DrawMenuText (Ui, X, Y, Fit, TextScale, Color, mBackground, 0);
+}
+
+VOID
+UniXNUUiAppleLikeDrawStatus (
+  IN UNIXNU_UI      *Ui,
+  IN UINTN          Line,
+  IN CONST CHAR16   *Text
+  )
+{
+  CONST CHAR16  *Cursor;
+  UINTN         Seconds;
+  UINTN         Digits;
+  UINTN         Total;
+  UINTN         Progress;
+
+  if ((Ui->Mode != UniXNUUiGraphics) || (Line >= 3)) {
+    return;
+  }
+
+  if ((Line == 0) && (StrnCmp (Text, L"Booting ", 8) == 0)) {
+    Cursor = StrStr (Text + 8, L" in ");
+    if (Cursor != NULL) {
+      Cursor += 4;
+      Seconds = 0;
+      Digits  = 0;
+      while ((*Cursor >= L'0') && (*Cursor <= L'9')) {
+        Seconds = Seconds * 10 + (UINTN)(*Cursor - L'0');
+        Digits++;
+        Cursor++;
+      }
+
+      if (Digits > 0) {
+        Total = mAppleLikeTimeout;
+        if (Total == 0) {
+          Total = 1;
+        }
+
+        if (Seconds > Total) {
+          Seconds = Total;
+        }
+
+        Progress = 80 + ((Total - Seconds) * 820) / Total;
+        if (Progress > 900) {
+          Progress = 900;
+        }
+
+        mAppleLikeProgress = Progress;
+        AppleLikeDrawProgress (Ui, Progress);
+        return;
+      }
+    }
+  }
+
+  AppleLikeDrawFooter (Ui, Line, Text);
 }
