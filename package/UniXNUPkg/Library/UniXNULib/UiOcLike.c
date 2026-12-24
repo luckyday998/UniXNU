@@ -1465,10 +1465,10 @@ UniXNUUiOcLikeDrawStatus (
 // ---------------------------------------------------------------------------
 //
 // A quiet, product-style boot screen: pure black, a centred white Apple-shaped
-// glyph, and a rounded progress indicator. It deliberately omits the brand
-// wordmark, diagnostics and footer key guide. The configured entries remain
-// reachable: when input wakes the menu they are drawn as a small centred list
-// beneath the progress indicator; confirmation and error text use the footer.
+// glyph, and a rounded progress indicator. Until a key is pressed, no other
+// pixels are drawn. After input wakes the countdown, the screen still has no
+// entry list: it shows only one small key guide. Critical confirmation/error
+// messages remain visible so a destructive or restart entry cannot act silently.
 
 #include "AppleLogo.h"
 
@@ -1483,6 +1483,8 @@ STATIC UINTN mAppleLikeBarW;
 STATIC UINTN mAppleLikeBarH;
 STATIC UINTN mAppleLikeProgress;
 STATIC UINTN mAppleLikeTimeout;
+STATIC BOOLEAN mAppleLikeAwake;
+STATIC UINTN   mAppleLikeTick;
 
 STATIC
 UINT8
@@ -1630,13 +1632,6 @@ AppleLikeDrawFooter (
     return;
   }
 
-  //
-  // The normal boot-menu key guide is intentionally hidden in this theme.
-  //
-  if ((StrnCmp (Text, L"Up/Down", 7) == 0) || (StrnCmp (Text, L"No input", 8) == 0)) {
-    return;
-  }
-
   Scale = (Ui->Scale > 2) ? (Ui->Scale - 2) : 1;
   Ch    = UNIXNU_OC_GLYPH_HEIGHT * Scale;
   Y     = Ui->FooterTop + Line * (Ch + Scale * 2);
@@ -1671,7 +1666,6 @@ UniXNUUiAppleLikeDrawFrame (
   UINTN  LogoW;
   UINTN  LogoX;
   UINTN  LogoY;
-  UINTN  MaxRows;
   UINTN  Ch;
   CHAR16 Line[160];
 
@@ -1702,8 +1696,15 @@ UniXNUUiAppleLikeDrawFrame (
   mAppleLikeBarY = LogoY + LogoH + (UINTN)Ui->Height * 45 / 1000;
   mAppleLikeTimeout = (Config->Timeout > 0) ? (UINTN)Config->Timeout : 5;
   mAppleLikeProgress = 80;
+  mAppleLikeTick = 0;
   AppleLikeDrawProgress (Ui, mAppleLikeProgress);
 
+  mAppleLikeAwake = FALSE;
+
+  //
+  // Pure Apple-style boot: no entry titles or status words. The generic menu
+  // still owns input and actions; VisibleRows = 0 suppresses all list drawing.
+  //
   Ui->MenuTop    = mAppleLikeBarY + mAppleLikeBarH + (UINTN)Ui->Height * 55 / 1000;
   Ui->RowHeight  = UNIXNU_OC_MENU_GLYPH_HEIGHT * Ui->Scale + Ui->Scale * 3;
   Ui->MenuLeft   = 0;
@@ -1711,13 +1712,7 @@ UniXNUUiAppleLikeDrawFrame (
   Ui->ContentTop = Ui->MenuTop;
   Ui->FooterTop  = (UINTN)Ui->Height - (UINTN)Ui->Height / 16;
   Ui->ContentBottom = Ui->FooterTop;
-  if (Ui->FooterTop > Ui->MenuTop + Ui->Scale * 2) {
-    MaxRows = (Ui->FooterTop - Ui->MenuTop) / Ui->RowHeight;
-  } else {
-    MaxRows = 1;
-  }
-
-  Ui->VisibleRows = MIN (Config->EntryCount, MAX (MaxRows, (UINTN)1));
+  Ui->VisibleRows = 0;
 
   if (Config->Error[0] != L'\0') {
     UnicodeSPrint (Line, sizeof (Line), L"config error: %a", Config->Error);
@@ -1814,16 +1809,44 @@ UniXNUUiAppleLikeDrawStatus (
           Seconds = Total;
         }
 
-        Progress = 80 + ((Total - Seconds) * 820) / Total;
+        //
+        // Menu.c calls DrawCountdown on every 100 ms tick while the Apple-like
+        // countdown is awake. Advance from 80 to 900 per mille across the full
+        // timeout so the rounded bar glides smoothly instead of stepping once
+        // per second. mAppleLikeTick is reset by DrawFrame and advanced only
+        // for countdown status here.
+        //
+        Progress = 80 + (mAppleLikeTick * 820) / (MAX ((UINTN)1, Total) * 10);
         if (Progress > 900) {
           Progress = 900;
         }
 
+        mAppleLikeTick++;
         mAppleLikeProgress = Progress;
         AppleLikeDrawProgress (Ui, Progress);
         return;
       }
     }
+  }
+
+  //
+  // Countdown ended because a key woke the menu. Keep the logo and bar, and
+  // reveal only the short key guide. No entry titles, countdown words or
+  // routine notices. Functional confirmation and error prompts use the same
+  // footer only after this point, so destructive actions are never silent.
+  //
+  if ((Line == 0) && (StrCmp (Text, L"Select an entry") == 0)) {
+    mAppleLikeAwake = TRUE;
+    AppleLikeDrawFooter (
+      Ui,
+      0,
+      L"Up/Down: select    Enter: boot    1-9: boot entry    Esc: stop timer"
+      );
+    return;
+  }
+
+  if (!mAppleLikeAwake) {
+    return;
   }
 
   AppleLikeDrawFooter (Ui, Line, Text);

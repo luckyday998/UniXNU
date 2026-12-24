@@ -173,7 +173,9 @@ UniXNUMenuRun (
   for ( ; ;) {
     INTN  Second = (RemainingMs < 0) ? -1 : (RemainingMs + 999) / 1000;
 
-    if (Second != LastShownSecond) {
+    if ((Second != LastShownSecond) ||
+        ((Ui->Theme == UniXNUThemeAppleLike) && !UserActive && (RemainingMs > 0)))
+    {
       DrawCountdown (Ui, Config, RemainingMs, HasInput);
       LastShownSecond = Second;
     }
