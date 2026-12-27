@@ -1464,11 +1464,10 @@ UniXNUUiOcLikeDrawStatus (
 // apple-like
 // ---------------------------------------------------------------------------
 //
-// A quiet, product-style boot screen: pure black, a centred white Apple-shaped
-// glyph, and a rounded progress indicator. Until a key is pressed, no other
-// pixels are drawn. After input wakes the countdown, the screen still has no
-// entry list: it shows only one small key guide. Critical confirmation/error
-// messages remain visible so a destructive or restart entry cannot act silently.
+// A quiet Apple-style boot screen with a visible dual-boot chooser. The
+// centered mark and thin progress indicator sit above the available entries;
+// the highlighted entry uses a rounded pill. The power and volume keys keep
+// the hardware key bindings of the original menu.
 
 #include "AppleLogo.h"
 
@@ -1476,6 +1475,7 @@ STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeWhite  = PIXEL (0xF2, 0xF2
 STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeDim    = PIXEL (0x6E, 0x6E, 0x73);
 STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeTrack  = PIXEL (0x38, 0x38, 0x3D);
 STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeHint   = PIXEL (0x8E, 0x8E, 0x93);
+STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAppleLikeSelection = PIXEL (0x29, 0x2A, 0x31);
 
 STATIC UINTN mAppleLikeBarX;
 STATIC UINTN mAppleLikeBarY;
@@ -1643,6 +1643,30 @@ AppleLikeDrawFooter (
   DrawCenteredIn (Ui, 0, Ui->Width, Y, Text, Scale, mAppleLikeHint, mBackground);
 }
 
+STATIC
+VOID
+AppleLikeDrawHint (
+  IN UNIXNU_UI     *Ui,
+  IN CONST CHAR16  *Text
+  )
+{
+  UINTN  Scale;
+  UINTN  Ch;
+
+  if ((Text == NULL) || (Text[0] == L'\0')) {
+    return;
+  }
+
+  Scale = (Ui->Scale > 1) ? (Ui->Scale - 1) : 1;
+  Ch    = UNIXNU_OC_GLYPH_HEIGHT * Scale;
+  if (Ui->FooterTop + Ch > Ui->Height) {
+    return;
+  }
+
+  FillRect (Ui, 0, Ui->FooterTop, Ui->Width, Ch, mBackground);
+  DrawCenteredIn (Ui, 0, Ui->Width, Ui->FooterTop, Text, Scale, mAppleLikeHint, mBackground);
+}
+
 VOID
 UniXNUUiAppleLikeInit (
   IN  UNIXNU_CONFIG  *Config,
@@ -1702,8 +1726,9 @@ UniXNUUiAppleLikeDrawFrame (
   mAppleLikeAwake = FALSE;
 
   //
-  // Pure Apple-style boot: no entry titles or status words. The generic menu
-  // still owns input and actions; VisibleRows = 0 suppresses all list drawing.
+  // Show the entry list below the progress bar while the timer runs. The
+  // generic menu owns input and actions; the highlighted row is the default
+  // until the user moves the selection.
   //
   Ui->MenuTop    = mAppleLikeBarY + mAppleLikeBarH + (UINTN)Ui->Height * 55 / 1000;
   Ui->RowHeight  = UNIXNU_OC_MENU_GLYPH_HEIGHT * Ui->Scale + Ui->Scale * 3;
@@ -1713,6 +1738,10 @@ UniXNUUiAppleLikeDrawFrame (
   Ui->FooterTop  = (UINTN)Ui->Height - (UINTN)Ui->Height / 16;
   Ui->ContentBottom = Ui->FooterTop;
   Ui->VisibleRows = 0;
+  if ((Ui->FooterTop > Ui->MenuTop) && (Ui->RowHeight > 0)) {
+    Ui->VisibleRows = MIN ((UINTN)Config->EntryCount, (Ui->FooterTop - Ui->MenuTop) / Ui->RowHeight);
+  }
+  AppleLikeDrawHint (Ui, L"Volume keys: choose     Power key: confirm");
 
   if (Config->Error[0] != L'\0') {
     UnicodeSPrint (Line, sizeof (Line), L"config error: %a", Config->Error);
@@ -1745,8 +1774,13 @@ UniXNUUiAppleLikeDrawEntry (
   UINTN                          MaxW;
   UINTN                          W;
   UINTN                          X;
+  UINTN                          BoxX;
+  UINTN                          BoxY;
+  UINTN                          BoxW;
+  UINTN                          BoxH;
   CHAR16                         Fit[TEXT_FIT_MAX + 1];
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Color;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Bg;
 
   if ((Ui->Mode != UniXNUUiGraphics) || (Index >= Ui->VisibleRows) || (Index >= Config->EntryCount)) {
     return;
@@ -1767,7 +1801,19 @@ UniXNUUiAppleLikeDrawEntry (
   W     = MeasureMenuText (Fit, TextScale);
   X     = ((UINTN)Ui->Width > W) ? ((UINTN)Ui->Width - W) / 2 : 0;
   Color = Selected ? mAppleLikeWhite : mAppleLikeDim;
-  DrawMenuText (Ui, X, Y, Fit, TextScale, Color, mBackground, 0);
+  Bg    = mBackground;
+  if (Selected) {
+    BoxW = W + TextScale * 24;
+    if (BoxW > Ui->Width) {
+      BoxW = Ui->Width;
+    }
+    BoxH = (Ui->RowHeight > Ui->Scale) ? (Ui->RowHeight - Ui->Scale) : Ui->RowHeight;
+    BoxX = ((UINTN)Ui->Width - BoxW) / 2;
+    BoxY = Ui->MenuTop + Index * Ui->RowHeight + (Ui->RowHeight - BoxH) / 2;
+    AppleLikeRoundedRect (Ui, BoxX, BoxY, BoxW, BoxH, mAppleLikeSelection);
+    Bg = mAppleLikeSelection;
+  }
+  DrawMenuText (Ui, X, Y, Fit, TextScale, Color, Bg, 0);
 }
 
 VOID
@@ -1830,18 +1876,13 @@ UniXNUUiAppleLikeDrawStatus (
   }
 
   //
-  // Countdown ended because a key woke the menu. Keep the logo and bar, and
-  // reveal only the short key guide. No entry titles, countdown words or
-  // routine notices. Functional confirmation and error prompts use the same
-  // footer only after this point, so destructive actions are never silent.
+  // Countdown ended because a key woke the menu. Keep the logo, bar and entry
+  // list; continue to show the hardware-key guide. Confirmation and error
+  // prompts use the ordinary footer once the menu is awake.
   //
   if ((Line == 0) && (StrCmp (Text, L"Select an entry") == 0)) {
     mAppleLikeAwake = TRUE;
-    AppleLikeDrawFooter (
-      Ui,
-      0,
-      L"Up/Down: select    Enter: boot    1-9: boot entry    Esc: stop timer"
-      );
+    AppleLikeDrawHint (Ui, L"Volume keys: choose     Power key: confirm");
     return;
   }
 
